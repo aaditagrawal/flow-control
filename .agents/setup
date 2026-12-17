@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=$(node -p "require('./web/package.json').packageManager.split('@')[1]")
+echo "Checking Bun $version"
+if [[ $(bun --version 2>/dev/null || true) != "$version" ]]; then
+  package="@oven/bun-linux-$(node -p 'process.arch')"
+  prefix="$HOME/.local/share/flow-control"
+  time npm install --prefix "$prefix" --no-save --no-audit --no-fund "$package@$version"
+  mkdir -p "$HOME/.local/bin"
+  ln -sf "$prefix/node_modules/$package/bin/bun" "$HOME/.local/bin/bun"
+  ln -sf bun "$HOME/.local/bin/bunx"
+  hash -r
+fi
+[[ $(bun --version) == "$version" ]]
+
+for project in packages/protocol web; do
+  echo "Installing $project dependencies"
+  time bun install --cwd "$project" --frozen-lockfile
+done

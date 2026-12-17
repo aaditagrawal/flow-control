@@ -3,6 +3,7 @@
 .idea/
 .vscode/
 .codex/
+.amp/portals/
 
 # Local credentials and signing identities
 .local-signing/

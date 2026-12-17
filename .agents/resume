@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+for tool in packages/protocol/node_modules/.bin/tsc web/node_modules/.bin/vite; do
+  if [[ ! -x "$tool" ]]; then
+    echo "Missing $tool. Run .agents/setup to restore dependencies." >&2
+    exit 1
+  fi
+done
