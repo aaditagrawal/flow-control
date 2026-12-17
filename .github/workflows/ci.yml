@@ -34,6 +34,10 @@ jobs:
   web:
     name: Web build and tests
     runs-on: ubuntu-24.04
+    env:
+      PAGES_ARTIFACT: github-pages-${{ github.run_attempt }}
+    outputs:
+      pages_artifact: ${{ env.PAGES_ARTIFACT }}
     defaults:
       run:
         working-directory: web
@@ -44,6 +48,11 @@ jobs:
       - run: bun lint
       - run: bun run build
       - run: bun test
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: ${{ env.PAGES_ARTIFACT }}
+          path: web/dist
 
   deploy-web:
     name: Deploy web app to GitHub Pages
@@ -63,17 +72,9 @@ jobs:
     concurrency:
       group: github-pages
       cancel-in-progress: false
-    defaults:
-      run:
-        working-directory: web
     steps:
-      - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run build
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: web/dist
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.web.outputs.pages_artifact }}
