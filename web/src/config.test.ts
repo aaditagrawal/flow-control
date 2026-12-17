@@ -9,6 +9,13 @@ describe('Flow Lite web model', () => {
     expect(new Set(keys.map((key) => key.flashIndex)).size).toBe(84)
   })
 
+  test('each letter selects its own action and USB usage', () => {
+    const layer = createDefaultProfile().keymaps.mac.normal
+    for (const [index, letter] of [...'abcdefghijklmnopqrstuvwxyz'].entries()) {
+      expect(layer[`key-${letter}`]).toMatchObject({ label: letter.toUpperCase(), type: 2, value: 4 + index })
+    }
+  })
+
   test('uses raw firmware lighting values', () => {
     expect(LIGHTING_MODES.find((mode) => mode.label === 'Sine Wave')?.rawValue).toBe(0x06)
     expect(LIGHTING_MODES.find((mode) => mode.label === 'Always On')?.rawValue).toBe(0x00)

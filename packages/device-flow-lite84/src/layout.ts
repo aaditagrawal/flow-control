@@ -35,7 +35,7 @@ export const physicalLayout: readonly PhysicalKey[] = [
   { id: "end", label: "End", hidUsage: 0x4d, x: 16, y: 2.25, width: 1 },
 
   { id: "caps-lock", label: "Caps", hidUsage: 0x39, x: 0, y: 3.25, width: 1.75 },
-  ..."ASDFGHJKL".split("").map((label, index): PhysicalKey => ({ id: `key-${label.toLowerCase()}`, label, hidUsage: 0x04 + index, x: 1.75 + index, y: 3.25, width: 1 })),
+  ..."ASDFGHJKL".split("").map((label, index): PhysicalKey => ({ id: `key-${label.toLowerCase()}`, label, hidUsage: [0x04, 0x16, 0x07, 0x09, 0x0a, 0x0b, 0x0d, 0x0e, 0x0f][index], x: 1.75 + index, y: 3.25, width: 1 })),
   { id: "semicolon", label: ";", hidUsage: 0x33, x: 10.75, y: 3.25, width: 1 },
   { id: "quote", label: "'", hidUsage: 0x34, x: 11.75, y: 3.25, width: 1 },
   { id: "enter", label: "Enter", hidUsage: 0x28, x: 12.75, y: 3.25, width: 2.25 },
