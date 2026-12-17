@@ -2,15 +2,17 @@ import SwiftUI
 
 struct KeyAssignmentView: View {
     let store: AppStore
+    let showActions: () -> Void
 
     var body: some View {
         @Bindable var store = store
 
         VStack(spacing: 0) {
-            WorkspaceHeader(
-                title: "Key Assignment",
-                subtitle: "Select a key, then choose its action in the inspector."
-            ) {
+            HStack(spacing: 12) {
+                Text("Key Assignment")
+                    .font(.title2.weight(.semibold))
+                    .fixedSize()
+                Spacer(minLength: 0)
                 Picker("System", selection: $store.selectedSystem) {
                     ForEach(KeyboardSystem.allCases) { system in
                         Text(system.title).tag(system)
@@ -18,37 +20,34 @@ struct KeyAssignmentView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(minWidth: 140, idealWidth: 170, maxWidth: 190)
+                .frame(maxWidth: 155)
                 .accessibilityLabel("Keyboard system")
 
                 Picker("Layer", selection: $store.selectedLayer) {
                     ForEach(KeyboardLayer.allCases) { layer in
-                        Text(layer.title).tag(layer)
+                        Text(layer == .base ? "Base" : "Fn").tag(layer)
                     }
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(minWidth: 150, idealWidth: 190, maxWidth: 210)
+                .frame(maxWidth: 110)
                 .accessibilityLabel("Keyboard layer")
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
 
             Divider()
 
-            KeyboardCanvasView(store: store)
-                .padding(.bottom, 64)
+            KeyboardCanvasView(store: store, showActions: showActions)
 
+            Divider()
+            ConfigurationActionBar(
+                store: store,
+                scope: assignmentApplyScope,
+                workspaceName: "Key Assignment"
+            )
         }
         .navigationTitle("Key Assignment")
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 0) {
-                Divider()
-                ConfigurationActionBar(
-                    store: store,
-                    scope: assignmentApplyScope,
-                    workspaceName: "Key Assignments"
-                )
-            }
-        }
     }
 
     private var assignmentApplyScope: ConfigurationChangeSet {
@@ -62,6 +61,7 @@ struct KeyAssignmentView: View {
 
 private struct KeyboardCanvasView: View {
     let store: AppStore
+    let showActions: () -> Void
 
     @AppStorage(InterfacePreferences.keyboardFitsWindowKey) private var fitsWindow = true
     @AppStorage(InterfacePreferences.keyboardZoomKey) private var preferredZoom = InterfacePreferences.defaultKeyboardZoom
@@ -109,9 +109,12 @@ private struct KeyboardCanvasView: View {
                             KeyboardKeyView(
                                 key: key,
                                 action: currentAction(for: key.id),
+                                system: store.selectedSystem,
+                                isPending: isPending(key.id),
                                 isSelected: store.selectedKeyID == key.id
                             ) {
                                 store.selectedKeyID = key.id
+                                showActions()
                             }
                             .padding(
                                 .leading,
@@ -144,11 +147,19 @@ private struct KeyboardCanvasView: View {
 
     private func zoomBar(renderedScale: CGFloat) -> some View {
         HStack(spacing: 8) {
-            Text("Selected \(selectedKeyLabel) • \(selectedActionLabel)")
+            Text(selectedKeyLabel)
+                .fontWeight(.semibold)
+            Image(systemName: "arrow.right")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Text(selectedActionLabel)
                 .lineLimit(1)
-                .help(fitsWindow ? "The keyboard fits the available space" : "The keyboard uses manual zoom")
+                .help(selectedActionLabel)
+            if isPending(store.selectedKeyID) {
+                Label("Staged", systemImage: "circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
 
             Spacer(minLength: 8)
 
@@ -198,6 +209,10 @@ private struct KeyboardCanvasView: View {
 
     private func currentAction(for keyID: String) -> KeyAction? {
         store.configuration.keymaps[store.selectedSystem]?[store.selectedLayer]?[keyID]
+    }
+
+    private func isPending(_ keyID: String) -> Bool {
+        currentAction(for: keyID)?.id != store.savedConfiguration.keymaps[store.selectedSystem]?[store.selectedLayer]?[keyID]?.id
     }
 
     private var selectedKeyLabel: String {
@@ -290,22 +305,50 @@ private struct KeyboardChassisBackground: View {
 private struct KeyboardKeyView: View {
     let key: PhysicalKey
     let action: KeyAction?
+    let system: KeyboardSystem
+    let isPending: Bool
     let isSelected: Bool
     let select: () -> Void
 
+    private var legend: String? {
+        guard let action, action.label != key.label else { return nil }
+        if action.category == .media {
+            switch action.value {
+            case 0x00e9: return "Vol +"
+            case 0x00ea: return "Vol −"
+            case 0x00cd: return "▶︎ Ⅱ"
+            default: return action.label
+            }
+        }
+        if let chord = FlowShortcut(action: action) {
+            return FlowDefaults.shortcutAction(modifierMask: chord.modifierMask, keyUsage: chord.keyUsage).label
+        }
+        if action.family == 0x01, let modifier = FlowShortcutModifier.allCases.first(where: {
+            action.value == UInt16($0.rawValue) || action.value == UInt16($0.rawValue) << 4
+        }) {
+            let side = action.value > 0x0f ? "R" : "L"
+            if system == .windows, modifier == .command { return "\(side) Win" }
+            if system == .windows, modifier == .option { return "\(side) Alt" }
+            return "\(side) \(modifier.symbol)"
+        }
+        return action.label
+    }
+
     var body: some View {
         Button(action: select) {
-            VStack(spacing: 3) {
+            VStack(spacing: 1) {
                 Text(key.label)
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .minimumScaleFactor(0.68)
                     .lineLimit(1)
-                if let action, action.label != key.label {
-                    Text(action.label)
-                        .font(.system(size: 9))
+                if let legend {
+                    Text(legend)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
+            .padding(.horizontal, 3)
             .frame(
                 width: max(KeyboardCanvasLayout.minimumKeyWidth, CGFloat(key.width) * KeyboardCanvasLayout.keyUnit),
                 height: KeyboardCanvasLayout.keyHeight
@@ -313,6 +356,15 @@ private struct KeyboardKeyView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(KeyboardKeyButtonStyle(isSelected: isSelected))
+        .overlay(alignment: .topTrailing) {
+            if isPending {
+                Circle().fill(.orange).frame(width: 8, height: 8)
+                    .padding(3)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityValue(isPending ? "Staged" : "")
         .accessibilityLabel("\(key.label), assigned to \(action?.label ?? "default")")
         .accessibilityHint("Select this key to change its assignment")
         .help("\(key.label) • \(action?.label ?? "Default assignment")")
@@ -324,10 +376,10 @@ private struct KeyboardKeyButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(isSelected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(configuration.isPressed ? 0.18 : 0.09))
+            .background(isSelected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(configuration.isPressed ? 0.18 : 0.09))
             .overlay {
                 RoundedRectangle(cornerRadius: 6)
-                    .stroke(isSelected ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: isSelected ? 2 : 1)
+                    .strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isSelected ? 2 : 1)
             }
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)

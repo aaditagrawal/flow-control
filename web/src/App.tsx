@@ -16,15 +16,15 @@ import {
 import { connectFlowLite, getAuthorizedFlowLite, summarizeDevice, webHidCompatibility, FlowLiteWebClient, type DeviceSummary } from './hid'
 import { cloneProfile, diffProfiles, validateProfile } from './profile'
 
-const TABS: { id: WorkspaceTab; label: string; shortcut: string }[] = [
-  { id: 'keymap', label: 'Key assignment', shortcut: '⌘1' },
-  { id: 'lighting', label: 'Lighting', shortcut: '⌘2' },
-  { id: 'macros', label: 'Macros', shortcut: '⌘3' },
-  { id: 'device', label: 'Device', shortcut: '⌘4' },
+const TABS: { id: WorkspaceTab; label: string; icon: string }[] = [
+  { id: 'keymap', label: 'Key assignment', icon: 'M2 5h20v14H2z M6 9h1m4 0h1m4 0h1M6 12h1m4 0h1m4 0h1M8 15h8' },
+  { id: 'lighting', label: 'Lighting', icon: 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1' },
+  { id: 'macros', label: 'Macros', icon: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M10 8l6 4-6 4z' },
+  { id: 'device', label: 'Device', icon: 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z' },
 ]
 
-const CATEGORIES: AssignmentCategory[] = [
-  'Basic', 'Modifier', 'Media', 'Navigation', 'Macro', 'Device', 'Mouse',
+const CATEGORIES: ('All' | AssignmentCategory)[] = [
+  'All', 'Basic', 'Modifier', 'Navigation', 'Media', 'Macro', 'Device', 'Mouse',
 ]
 
 const RECORDING_ASSIGNMENTS = createDefaultProfile().keymaps.win.normal
@@ -37,11 +37,7 @@ function keyIdForCode(code: string) {
   return code.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
 }
 
-function hex(value: number) {
-  return value.toString(16).toUpperCase().padStart(4, '0')
-}
-
-function Segment<T extends string>({
+function Segment<T extends string | number>({
   value,
   options,
   onChange,
@@ -55,6 +51,7 @@ function Segment<T extends string>({
       {options.map((option) => (
         <button
           className={value === option.value ? 'active' : ''}
+          aria-pressed={value === option.value}
           key={option.value}
           type="button"
           onClick={() => onChange(option.value)}
@@ -81,12 +78,22 @@ function KeymapPanel({
   onSelectKey: (key: string) => void
   onAssign: (assignment: KeyAssignment) => void
 }) {
-  const [category, setCategory] = useState<AssignmentCategory>('Basic')
+  const [category, setCategory] = useState<AssignmentCategory | 'All'>('All')
   const [search, setSearch] = useState('')
+  const inspector = useRef<HTMLElement>(null)
   const assignment = profile.keymaps[system][layer][selectedKey]
+  const query = search.trim().toLowerCase()
+  const actionLabel = (action: KeyAssignment) => {
+    const name = action.type === 8 && profile.macros[action.value]?.name
+    return name && name !== action.label ? `${action.label} · ${name}` : action.label
+  }
+  const isAssigned = (action: KeyAssignment) => assignment?.type === action.type && assignment.value === action.value
   const actions = ASSIGNMENTS.filter((action) =>
-    action.category === category && action.label.toLowerCase().includes(search.toLowerCase()),
+    (category === 'All' || action.category === category) && actionLabel(action).toLowerCase().includes(query),
   )
+  if (query) {
+    actions.sort((a, b) => Number(b.label.toLowerCase() === query) - Number(a.label.toLowerCase() === query))
+  }
 
   return (
     <div className="editor-layout">
@@ -115,7 +122,11 @@ function KeymapPanel({
                         marginLeft: key.spacerBefore ? `${key.spacerBefore * 12}px` : undefined,
                       }}
                       type="button"
-                      onClick={() => onSelectKey(key.id)}
+                      onClick={() => {
+                        onSelectKey(key.id)
+                        inspector.current?.scrollIntoView({ block: 'nearest' })
+                      }}
+                      aria-pressed={selectedKey === key.id}
                       aria-label={`${key.label}, assigned to ${current?.label ?? key.label}`}
                     >
                       <span>{key.label}</span>
@@ -133,20 +144,17 @@ function KeymapPanel({
         </div>
       </section>
 
-      <aside className="inspector">
+      <aside className="inspector" ref={inspector}>
         <div className="inspector-heading">
           <div>
             <p className="overline">Selected key</p>
             <h2>{KEY_ROWS.flat().find((key) => key.id === selectedKey)?.label ?? selectedKey}</h2>
           </div>
-          <span className="assignment-code">
-            {assignment ? `${assignment.type.toString(16).padStart(2, '0')}:${hex(assignment.value)}` : '--'}
-          </span>
-        </div>
-
-        <div className="current-assignment">
-          <span>Current assignment</span>
-          <strong>{assignment?.label ?? 'Unknown'}</strong>
+          <span aria-hidden="true">→</span>
+          <div aria-live="polite">
+            <p className="overline">Assigned to</p>
+            <strong>{assignment ? actionLabel(assignment) : 'Unknown'}</strong>
+          </div>
         </div>
 
         <label className="search-field">
@@ -154,15 +162,16 @@ function KeymapPanel({
           <input
             type="search"
             value={search}
-            placeholder="Type a key or action…"
-            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search all keys, actions and macros"
+            onChange={(event) => { setSearch(event.target.value); setCategory('All') }}
           />
         </label>
 
-        <div className="category-tabs" aria-label="Assignment categories">
+        <div className="category-tabs" role="group" aria-label="Assignment categories">
           {CATEGORIES.map((item) => (
             <button
               className={category === item ? 'active' : ''}
+              aria-pressed={category === item}
               key={item}
               type="button"
               onClick={() => setCategory(item)}
@@ -172,18 +181,19 @@ function KeymapPanel({
           ))}
         </div>
 
-        <div className="action-list">
+        <div className="action-list" key={`${category}:${query}`}>
           {actions.length > 0 ? actions.map((action) => (
             <button
-              className={assignment?.type === action.type && assignment.value === action.value ? 'action-row active' : 'action-row'}
+              className={isAssigned(action) ? 'action-row active' : 'action-row'}
+              aria-pressed={isAssigned(action)}
               key={`${action.type}-${action.value}`}
               type="button"
               onClick={() => onAssign(action)}
             >
-              <span>{action.label}</span>
+              <span>{actionLabel(action)}</span>
               <small>{action.category}</small>
             </button>
-          )) : <p className="no-results">No matching actions.</p>}
+          )) : <div className="no-results">No matching actions. <button type="button" onClick={() => { setSearch(''); setCategory('All') }}>Clear filters</button></div>}
         </div>
       </aside>
     </div>
@@ -200,6 +210,7 @@ function LightingPanel({
   onSelectMode: (mode: number) => void
 }) {
   const lighting = profile.lighting
+  const effect = LIGHTING_MODES.find((mode) => mode.rawValue === lighting.mode)
   const update = (next: Partial<KeyboardProfile['lighting']>) =>
     onChange({ ...profile, lighting: { ...lighting, ...next } })
 
@@ -211,7 +222,7 @@ function LightingPanel({
           {Array.from({ length: 48 }, (_, index) => <span key={index} />)}
         </div>
         <div className="preview-caption">
-          <strong>{LIGHTING_MODES.find((mode) => mode.rawValue === lighting.mode)?.label ?? 'Custom'}</strong>
+          <strong>{lighting.enabled ? effect?.label ?? 'Custom' : 'Off'}</strong>
           <span>Illustration only · the keyboard is verified after Apply</span>
         </div>
       </section>
@@ -219,19 +230,24 @@ function LightingPanel({
       <section className="control-card">
         <div className="control-heading">
           <div><p className="overline">Effect</p><h2>Backlight</h2></div>
-          <label className="switch"><input type="checkbox" checked={lighting.enabled} onChange={(event) => update({ enabled: event.target.checked })} /><span /></label>
+          <label className="switch"><input aria-label="Backlight" type="checkbox" checked={lighting.enabled} onChange={(event) => update({ enabled: event.target.checked })} /><span /></label>
         </div>
         <div className="effect-grid">
           {LIGHTING_MODES.map((mode) => (
-            <button className={lighting.mode === mode.rawValue ? 'effect-button active' : 'effect-button'} key={mode.rawValue} type="button" onClick={() => onSelectMode(mode.rawValue)}>
+            <button aria-pressed={lighting.mode === mode.rawValue} className={lighting.mode === mode.rawValue ? 'effect-button active' : 'effect-button'} key={mode.rawValue} type="button" onClick={() => onSelectMode(mode.rawValue)}>
               <span className={`effect-glyph effect-${mode.rawValue}`} />
               {mode.label}
             </button>
           ))}
         </div>
         <div className="range-grid">
-          <label><span>Brightness <b>{lighting.brightness}</b></span><input type="range" min="0" max="4" value={lighting.brightness} onChange={(event) => update({ brightness: Number(event.target.value) })} /></label>
-          <label><span>Speed <b>{lighting.speed}</b></span><input type="range" min="0" max="4" value={lighting.speed} onChange={(event) => update({ speed: Number(event.target.value) })} /></label>
+          {(['brightness', 'speed'] as const).map((setting) => {
+            const supported = effect?.capabilities.some((item) => item === setting)
+            return <label key={setting}>
+              <span>{setting === 'brightness' ? 'Brightness' : 'Speed'} <b>{!lighting.enabled ? 'Backlight off' : supported ? `${lighting[setting]} / 4` : 'Fixed for this effect'}</b></span>
+              <input type="range" min="0" max="4" disabled={!lighting.enabled || !supported} value={lighting[setting]} onChange={(event) => update({ [setting]: Number(event.target.value) })} />
+            </label>
+          })}
           <label><span>Light-off timer</span><select value={lighting.offTime} onChange={(event) => update({ offTime: Number(event.target.value) })}>{LIGHTING_SLEEP_TIMES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
         </div>
       </section>
@@ -307,7 +323,7 @@ function MacroPanel({
       <aside className="macro-list">
         <div className="panel-title"><div><p className="overline">On-device storage</p><h2>15 macros</h2></div><span>{profile.macros.filter((item) => item.events.length > 0).length}/15 used</span></div>
         {profile.macros.map((item, index) => (
-          <button className={selected === index ? 'macro-row active' : 'macro-row'} key={index} type="button" onClick={() => { setRecording(false); setSelected(index) }}>
+          <button aria-pressed={selected === index} className={selected === index ? 'macro-row active' : 'macro-row'} key={index} type="button" onClick={() => { setRecording(false); setSelected(index) }}>
             <span>{String(index + 1).padStart(2, '0')}</span><strong>{item.name}</strong><small>{item.events.length} events</small>
           </button>
         ))}
@@ -320,7 +336,7 @@ function MacroPanel({
         </div>
         <div className="timeline-heading"><span>Event</span><span>State</span><span>Delay</span></div>
         {macro.events.length === 0 ? (
-          <div className="macro-empty"><span>◎</span><h3>No events stored</h3><p>Import a profile containing events, then assign this macro to a key.</p></div>
+          <div className="macro-empty"><span>◎</span><h3>{recording ? 'Listening for keys…' : 'No events yet'}</h3><p>Choose Record keys, type your sequence, then stop recording. Find this macro under Key assignment → Macro.</p></div>
         ) : macro.events.map((event, index) => (
           <div className="timeline-row" key={index}><strong>{event.label}</strong><span>{event.status}</span><span>{event.delay} ms</span><button className="plain-button" type="button" onClick={() => replaceEvents(macro.events.filter((_, eventIndex) => eventIndex !== index))}>Remove</button></div>
         ))}
@@ -349,14 +365,14 @@ function DevicePanel({
       <section className="control-card">
         <p className="overline">Performance</p><h2>Keyboard behavior</h2>
         <div className="form-stack">
-          <label><span>Polling rate</span><select value={device.pollingRate} onChange={(event) => update({ pollingRate: Number(event.target.value) as KeyboardProfile['device']['pollingRate'] })}><option value="125">125 Hz</option><option value="250">250 Hz</option><option value="500">500 Hz</option><option value="1000">1000 Hz</option></select></label>
-          <label><span>Active layout</span><select value={device.currentSystem} onChange={(event) => update({ currentSystem: event.target.value === 'mac' ? 'mac' : 'win' })}><option value="mac">macOS</option><option value="win">Windows</option></select></label>
-          <div className="toggle-row"><span><strong>Fn lock</strong><small>Keep the Fn layer active</small></span><label className="switch"><input type="checkbox" checked={device.fnLock} onChange={(event) => update({ fnLock: event.target.checked })} /><span /></label></div>
-          <div className="toggle-row"><span><strong>Full keyboard lock</strong><small>Disable all key output temporarily</small></span><label className="switch"><input type="checkbox" checked={device.fullKeyLock} onChange={(event) => update({ fullKeyLock: event.target.checked })} /><span /></label></div>
+          <div role="group" aria-label="Polling rate"><span>Polling rate (Hz)</span><Segment value={device.pollingRate} options={([125, 250, 500, 1000] as const).map(value => ({ value, label: String(value) }))} onChange={pollingRate => update({ pollingRate })} /></div>
+          <div role="group" aria-label="Active layout"><span>Active layout</span><Segment value={device.currentSystem} options={[{ value: 'mac', label: 'macOS' }, { value: 'win', label: 'Windows' }]} onChange={currentSystem => update({ currentSystem })} /></div>
+          <label className="toggle-row"><span><strong>Fn lock</strong><small>Keep the Fn layer active</small></span><span className="switch"><input type="checkbox" checked={device.fnLock} onChange={(event) => update({ fnLock: event.target.checked })} /><span /></span></label>
+          <label className="toggle-row"><span><strong>Full keyboard lock</strong><small>Disable all key output temporarily</small></span><span className="switch"><input type="checkbox" checked={device.fullKeyLock} onChange={(event) => update({ fullKeyLock: event.target.checked })} /><span /></span></label>
         </div>
       </section>
       <section className="control-card danger-card">
-        <p className="overline">Protected operations</p><h2>Recovery & firmware</h2><p>Firmware flashing, receiver pairing, and factory reset are intentionally unavailable until configuration writes pass backup and restore verification.</p><button type="button" disabled>Firmware update</button><button type="button" disabled>Factory reset</button>
+        <p className="overline">Protected operations</p><h2>Recovery & firmware</h2><p>Flow Control does not support firmware updates, receiver pairing or factory resets.</p>
       </section>
     </div>
   )
@@ -379,7 +395,9 @@ function App() {
   const importRef = useRef<HTMLInputElement>(null)
   const compatibility = useMemo(webHidCompatibility, [])
   const diff = useMemo(() => diffProfiles(savedProfile, profile), [profile, savedProfile])
-  const dirty = diff.keys + diff.macros + Number(diff.lighting) + Number(diff.device) > 0
+  const pending = { keymap: diff.keys, macros: diff.macros, lighting: Number(diff.lighting), device: Number(diff.device) }
+  const changeCount = Object.values(pending).reduce((total, count) => total + count, 0)
+  const dirty = changeCount > 0
   const operationRef = useRef(0)
 
   const releaseClient = useCallback(async (message?: string) => {
@@ -509,7 +527,13 @@ function App() {
       </header>
 
       <aside className="app-sidebar">
-        <nav>{TABS.map((tab) => <button className={activeTab === tab.id ? 'active' : ''} key={tab.id} type="button" onClick={() => setActiveTab(tab.id)}><span>{tab.label}</span><small>{tab.shortcut}</small></button>)}</nav>
+        <nav aria-label="Configuration">{TABS.map((tab) => (
+          <button aria-current={activeTab === tab.id ? 'page' : undefined} className={activeTab === tab.id ? 'active' : ''} key={tab.id} type="button" onClick={() => { setActiveTab(tab.id); window.scrollTo(0, 0) }}>
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" fill="none"><path d={tab.icon} /></svg>
+            <span>{tab.label}</span>
+            {pending[tab.id] > 0 && <small aria-label={`${pending[tab.id]} pending`}>{pending[tab.id]}</small>}
+          </button>
+        ))}</nav>
         <div className="sidebar-status"><span className={summary ? 'status-dot connected' : 'status-dot'} /><div><strong>{summary ? 'Device ready' : compatibility.message}</strong><small>{summary ? `USB · Firmware ${profile.metadata.firmware}` : 'Offline editing is available; writes require a wired keyboard.'}</small></div></div>
       </aside>
 
@@ -517,7 +541,7 @@ function App() {
         <div className="content-toolbar">
           <div><p className="overline">{activeTab === 'keymap' ? 'Remap every supported key' : 'On-device configuration'}</p><h1>{TABS.find((tab) => tab.id === activeTab)?.label}</h1></div>
           {activeTab === 'keymap' && <div className="toolbar-segments"><Segment value={system} options={[{ value: 'mac', label: 'macOS' }, { value: 'win', label: 'Windows' }]} onChange={setSystem} /><Segment value={layer} options={[{ value: 'normal', label: 'Base layer' }, { value: 'fn', label: 'Fn layer' }]} onChange={setLayer} /></div>}
-          <div className="save-cluster"><button className="discard-button" type="button" onClick={() => { setProfile(cloneProfile(savedProfile)); setStatusMessage('Staged changes discarded; the on-keyboard baseline is unchanged.') }} disabled={!dirty || applying}>Discard</button><button className="apply-button" type="button" onClick={apply} disabled={!dirty || applying}>{applying ? 'Applying…' : 'Apply changes'} <span>{dirty ? diff.keys + diff.macros + Number(diff.lighting) + Number(diff.device) : '0'}</span></button></div>
+          <div className="save-cluster"><button className="discard-button" type="button" onClick={() => { setProfile(cloneProfile(savedProfile)); setStatusMessage('Staged changes discarded; the on-keyboard baseline is unchanged.') }} disabled={!dirty || applying}>Discard all</button><button className="apply-button" type="button" onClick={apply} disabled={!dirty || applying}>{applying ? 'Applying…' : 'Apply all'} <span>{changeCount}</span></button></div>
         </div>
 
         {connectionError && <div className="notice"><span>!</span>{connectionError}<button type="button" onClick={() => setConnectionError(null)}>Dismiss</button></div>}

@@ -16,7 +16,7 @@ struct DeviceView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     GroupBox("Keyboard Behavior") {
-                        VStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 14) {
                             LabeledContent("Default layout") {
                                 Picker("Default layout", selection: $store.configuration.device.currentSystem) {
                                     ForEach(KeyboardSystem.allCases) { system in
@@ -24,6 +24,7 @@ struct DeviceView: View {
                                     }
                                 }
                                 .labelsHidden()
+                                .pickerStyle(.segmented)
                                 .frame(width: 160)
                             }
 
@@ -34,12 +35,15 @@ struct DeviceView: View {
                                     }
                                 }
                                 .labelsHidden()
-                                .frame(width: 160)
+                                .pickerStyle(.segmented)
+                                .frame(maxWidth: 300)
                             }
 
                             Toggle("Fn lock", isOn: $store.configuration.device.fnLock)
                             Toggle("Lock the full keyboard", isOn: $store.configuration.device.fullKeyboardLock)
                         }
+                        .toggleStyle(.switch)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                     }
 

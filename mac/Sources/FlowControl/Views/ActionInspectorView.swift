@@ -7,47 +7,71 @@ struct ActionInspectorView: View {
     @State private var shortcutModifierMask: UInt8 = FlowShortcutModifier.command.rawValue
     @State private var shortcutKeyUsage: UInt8 = 0x04
     @State private var shortcutInstallState: ShortcutInstallState = .idle
-    @State private var showsActionBrowser = false
+    private enum Pane { case shortcuts, actions, mappings }
+    @State private var pane = Pane.shortcuts
     @State private var showsSpecialMappings = true
     @State private var showsAllSpecialMappings = false
 
     var body: some View {
-        @Bindable var store = store
+        inspectorSummary
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
 
+        if shortcutInstallState == .idle, selectedKeyHasPendingChange, let currentAction {
+            pendingChange(currentAction)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+        }
+
+        Picker("Assignment tools", selection: $pane) {
+            Text("Shortcuts").tag(Pane.shortcuts)
+            Text("Actions").tag(Pane.actions)
+            Text("Mappings").tag(Pane.mappings)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .padding(12)
+
+        if pane == .actions {
+            actionBrowserControls
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+        }
+
+        Divider()
         List {
-            inspectorSummary
-                .inspectorControlRow(top: 14, bottom: 8)
-
-            if let factoryDefaultAction {
+            if let factoryDefaultAction, !selectedKeyUsesFactoryDefault {
                 factoryResetButton(factoryDefaultAction)
-                    .inspectorControlRow(top: 2, bottom: 10)
+                    .inspectorControlRow(top: 10, bottom: 4)
             }
 
-            shortcutComposer
-                .inspectorControlRow(top: 0, bottom: 12)
+            if pane == .shortcuts {
+                shortcutComposer
+                    .inspectorControlRow(top: 12, bottom: 12)
+            }
 
             shortcutInstallStatus
                 .inspectorControlRow(top: 0, bottom: 12)
 
-            if shortcutInstallState == .idle, selectedKeyHasPendingChange, let currentAction {
-                pendingChange(currentAction)
+            if pane == .shortcuts {
+                macroHint
                     .inspectorControlRow(top: 0, bottom: 12)
-            }
+            } else if pane == .mappings {
+                specialMappingsCard
+                    .inspectorControlRow(top: 12, bottom: 10)
+            } else {
+                let groups = groupedActions
+                if groups.isEmpty {
+                    Text("No matching actions. Try another category or search term.")
+                        .foregroundStyle(.secondary)
+                    Button("Clear filters") {
+                        category = nil
+                        store.searchText = ""
+                    }
+                    macroHint
+                }
 
-            macroHint
-                .inspectorControlRow(top: 0, bottom: 12)
-
-            specialMappingsCard
-                .inspectorControlRow(top: 0, bottom: 10)
-
-            actionBrowserToggle
-                .inspectorControlRow(top: 0, bottom: showsActionBrowser ? 8 : 14)
-
-            if showsActionBrowser {
-                actionBrowserControls
-                    .inspectorControlRow(top: 0, bottom: 12)
-
-                ForEach(groupedActions) { group in
+                ForEach(groups) { group in
                     Section {
                         ForEach(group.actions) { action in
                             Button {
@@ -77,6 +101,7 @@ struct ActionInspectorView: View {
             }
         }
         .listStyle(.plain)
+        .id(pane)
         .accessibilityIdentifier("action-inspector.scroll")
         .onChange(of: shortcutEditorIdentity, initial: true) {
             synchronizeShortcutEditor()
@@ -87,29 +112,26 @@ struct ActionInspectorView: View {
     }
 
     private var inspectorSummary: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Set Action")
-                    .font(.headline)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
                 Text(selectedKeyLabel)
-                    .font(.title3.weight(.semibold))
-                Text("\(store.selectedSystem.title) • \(store.selectedLayer.title)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(.title3, design: .rounded, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 46, minHeight: 40)
+                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityLabel("Selected key: \(selectedKeyLabel)")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(store.isConnected ? "On keyboard now" : "Saved assignment")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(savedAction?.label ?? "Unknown")
+                        .font(.headline)
+                }
+                .accessibilityIdentifier("key-assignment.on-keyboard")
+                Spacer(minLength: 0)
             }
 
-            HStack(spacing: 8) {
-                Label(store.isConnected ? "On keyboard now" : "Last device read", systemImage: "checkmark.shield")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(savedAction?.label ?? "Unknown")
-                    .font(.system(.body, design: .rounded, weight: .semibold))
-            }
-            .padding(9)
-            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-            .accessibilityIdentifier("key-assignment.on-keyboard")
-
-            Text(selectedContextDescription)
+            Label(selectedContextDescription, systemImage: selectedContextIsActive ? "keyboard" : "info.circle")
                 .font(.caption)
                 .foregroundStyle(selectedContextIsActive ? Color.secondary : Color.orange)
         }
@@ -129,12 +151,8 @@ struct ActionInspectorView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .disabled(selectedKeyUsesFactoryDefault || shortcutInstallState.isInstalling || store.isBusy)
-        .help(
-            selectedKeyUsesFactoryDefault
-                ? "\(selectedKeyLabel) already matches its factory default"
-                : "Restore only \(selectedKeyLabel) to \(factoryDefaultAction.label), then verify it on the keyboard"
-        )
+        .disabled(shortcutInstallState.isInstalling || store.isBusy)
+        .help("Restore only \(selectedKeyLabel) to \(factoryDefaultAction.label), then verify it on the keyboard")
         .accessibilityIdentifier("key-assignment.reset-default")
     }
 
@@ -168,7 +186,7 @@ struct ActionInspectorView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("\(selectedKeyLabel) will send \(currentAction.label)", systemImage: "clock.badge.checkmark")
                 .font(.subheadline.weight(.semibold))
-            Text("Staged only — the keyboard has not changed yet.")
+            Text("Staged. The keyboard hasn’t changed yet.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -229,52 +247,23 @@ struct ActionInspectorView: View {
             }
             .pickerStyle(.menu)
 
-            TextField("Search actions", text: searchTextBinding)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Search available key actions")
-        }
-        .padding(12)
-        .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.secondary.opacity(0.10), lineWidth: 1)
-        }
-    }
-
-    private var actionBrowserToggle: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                showsActionBrowser.toggle()
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "square.grid.2x2")
-                    .frame(width: 20, alignment: .center)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Browse all actions")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Basic keys and every available assignment")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                    .frame(width: 16, alignment: .trailing)
-                    .rotationEffect(.degrees(showsActionBrowser ? 90 : 0))
+                TextField("Search actions", text: searchTextBinding)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Search available key actions")
+                if !store.searchText.isEmpty {
+                    Button {
+                        store.searchText = ""
+                    } label: {
+                        Label("Clear search", systemImage: "xmark.circle.fill")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .foregroundStyle(.primary)
-            .padding(12)
-            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color.secondary.opacity(0.10), lineWidth: 1)
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityValue(showsActionBrowser ? "Expanded" : "Collapsed")
     }
 
     private var specialMappingsCard: some View {
@@ -434,13 +423,11 @@ struct ActionInspectorView: View {
     }
 
     private var selectedContextDescription: String {
+        let context = "\(store.selectedSystem.title) · \(store.selectedLayer.title)"
         if store.selectedSystem != store.configuration.device.currentSystem {
-            return "Not active now: the keyboard is currently in \(store.configuration.device.currentSystem.title) mode."
+            return "\(context) · Switch to \(store.selectedSystem.title) to use this mapping."
         }
-        if store.selectedLayer == .function {
-            return "This assignment runs only while the Fn layer is active."
-        }
-        return "Active mapping: this is what \(selectedKeyLabel) sends without Fn."
+        return store.selectedLayer == .function ? "\(context) · Only active with Fn" : context
     }
 
     private var selectedAssignmentApplyScope: ConfigurationChangeSet {
@@ -452,7 +439,8 @@ struct ActionInspectorView: View {
     }
 
     private var assignmentApplyTitle: String {
-        selectedAssignmentApplyScope.contains(.macros)
+        if !store.isConnected { return "Connect & Apply" }
+        return selectedAssignmentApplyScope.contains(.macros)
             ? "Apply Key + Macro"
             : "Apply to Keyboard"
     }

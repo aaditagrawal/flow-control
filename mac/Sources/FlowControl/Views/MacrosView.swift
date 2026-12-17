@@ -13,7 +13,7 @@ struct MacrosView: View {
             ) {
                 Picker("Macro", selection: $store.selectedMacroID) {
                     ForEach(store.configuration.macros) { macro in
-                        Text("\(macro.id + 1). \(macro.name)").tag(macro.id)
+                        Text("\(macro.id + 1). \(macro.name) · \(macro.events.isEmpty ? "Empty" : "\(macro.events.count) events")").tag(macro.id)
                     }
                 }
                 .frame(minWidth: 170, idealWidth: 230, maxWidth: 280)
@@ -23,13 +23,8 @@ struct MacrosView: View {
 
             if let index = selectedMacroIndex {
                 MacroEditor(macro: $store.configuration.macros[index])
-                    .padding(.bottom, 64)
-                    .overlay(alignment: .bottom) {
-                        VStack(spacing: 0) {
-                            Divider()
-                            ConfigurationActionBar(store: store, scope: .macros, workspaceName: "Macros")
-                        }
-                    }
+                Divider()
+                ConfigurationActionBar(store: store, scope: .macros, workspaceName: "Macros")
             } else {
                 ContentUnavailableView("No Macro Selected", systemImage: "record.circle", description: Text("Select a macro slot to edit it."))
             }
@@ -74,8 +69,15 @@ private struct MacroEditor: View {
 
                 TableColumn("Action") { $event in
                     Picker("Action", selection: actionBinding(for: $event)) {
-                        ForEach(FlowDefaults.actions) { action in
-                            Text(action.label).tag(action)
+                        ForEach(ActionCategory.allCases) { category in
+                            let actions = FlowDefaults.actions.filter { $0.category == category }
+                            if !actions.isEmpty {
+                                Section(category.rawValue) {
+                                    ForEach(actions) { action in
+                                        Text(action.label).tag(action)
+                                    }
+                                }
+                            }
                         }
                     }
                     .labelsHidden()

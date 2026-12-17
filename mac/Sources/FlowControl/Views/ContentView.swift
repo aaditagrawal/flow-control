@@ -8,20 +8,27 @@ struct ContentView: View {
     @AppStorage(InterfacePreferences.showsInspectorKey) private var showInspector = true
     @State private var showCompactInspector = false
 
-    private let compactInspectorThreshold: CGFloat = 1_180
+    @State private var showSidebar = true
 
     var body: some View {
         GeometryReader { proxy in
-            let usesCompactInspector = proxy.size.width < compactInspectorThreshold
+            let usesCompactInspector = proxy.size.width < 1_180
 
-            NavigationSplitView {
-                SidebarView(store: store)
-                    .navigationSplitViewColumnWidth(min: 170, ideal: 205, max: 250)
-            } detail: {
+            HSplitView {
+                if showSidebar {
+                    SidebarView(store: store)
+                        .frame(minWidth: 170, idealWidth: 188, maxWidth: 205)
+                }
                 Group {
                     switch store.selection ?? .keymap {
                     case .keymap:
-                        KeyAssignmentView(store: store)
+                        KeyAssignmentView(store: store) {
+                            if usesCompactInspector {
+                                showCompactInspector = true
+                            } else {
+                                showInspector = true
+                            }
+                        }
                     case .lighting:
                         LightingView(store: store)
                     case .macros:
@@ -30,12 +37,22 @@ struct ContentView: View {
                         DeviceView(store: store)
                     }
                 }
-            }
-            .inspector(isPresented: persistentInspectorBinding(isCompact: usesCompactInspector)) {
-                inspectorContent
+                .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+                if showInspector && !usesCompactInspector {
+                    let keymap = store.selection == .keymap
+                    inspectorContent
+                        .frame(minWidth: keymap ? 300 : 220, idealWidth: keymap ? 340 : 250, maxWidth: keymap ? 360 : 260)
+                }
             }
             .toolbar {
                 ToolbarItemGroup(placement: .navigation) {
+                    Button {
+                        showSidebar.toggle()
+                    } label: {
+                        Label("Toggle Sidebar", systemImage: "sidebar.leading")
+                    }
+                    .help(showSidebar ? "Hide sidebar" : "Show sidebar")
+
                     Button {
                         if store.isConnected {
                             store.disconnect()
@@ -97,7 +114,7 @@ struct ContentView: View {
                     .popover(isPresented: $showCompactInspector, arrowEdge: .top) {
                         inspectorContent
                             .frame(
-                                width: min(360, max(300, proxy.size.width - 80)),
+                                width: 360,
                                 height: min(640, max(360, proxy.size.height - 100))
                             )
                     }
@@ -134,22 +151,12 @@ struct ContentView: View {
     @ViewBuilder
     private var inspectorContent: some View {
         if store.selection == .keymap {
-            ActionInspectorView(store: store)
-                .inspectorColumnWidth(min: 300, ideal: 350, max: 420)
+            VStack(spacing: 0) {
+                ActionInspectorView(store: store)
+            }
         } else {
             WorkspaceInspectorView(store: store)
-                .inspectorColumnWidth(min: 220, ideal: 250, max: 320)
         }
-    }
-
-    private func persistentInspectorBinding(isCompact: Bool) -> Binding<Bool> {
-        Binding(
-            get: { showInspector && !isCompact },
-            set: { isPresented in
-                guard !isCompact else { return }
-                showInspector = isPresented
-            }
-        )
     }
 
     private var errorMayNeedInputMonitoring: Bool {

@@ -16,6 +16,7 @@ final class FlowControlWindowController: NSWindowController, NSWindowDelegate {
             defer: false
         )
         window.title = "Flow Control"
+        hostingController.view.frame = window.contentLayoutRect
         window.contentViewController = hostingController
         window.contentMinSize = NSSize(width: 820, height: 560)
         window.isReleasedWhenClosed = false

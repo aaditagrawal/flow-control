@@ -22,12 +22,21 @@ struct LightingView: View {
                 Section("Backlight") {
                     Toggle("Enabled", isOn: $store.configuration.lighting.isEnabled)
 
-                    Picker("Effect", selection: $store.configuration.lighting.mode) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 185))], spacing: 8) {
                         ForEach(FlowDefaults.lightingModes.filter { $0.rawValue != 0xFF }) { mode in
-                            Text(mode.name).tag(mode.rawValue)
+                            let selected = selectedMode?.rawValue == mode.rawValue
+                            Button {
+                                store.configuration.lighting.mode = mode.rawValue
+                            } label: {
+                                Label(mode.name, systemImage: selected ? "checkmark.circle.fill" : "circle")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(selected ? Color.accentColor : nil)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
-                    .frame(maxWidth: 420)
 
                     LabeledContent("Brightness") {
                         FiveLevelPicker(
@@ -50,6 +59,14 @@ struct LightingView: View {
                         )
                     }
                     .disabled(selectedMode?.supportsSpeed == false || !store.configuration.lighting.isEnabled)
+
+                    if !store.configuration.lighting.isEnabled {
+                        Text("Turn on the backlight to adjust brightness and speed.")
+                            .foregroundStyle(.secondary)
+                    } else if let selectedMode, !selectedMode.supportsSpeed {
+                        Text(selectedMode.supportsBrightness ? "This effect has no speed setting." : "This effect uses fixed brightness and speed.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section("Power Saving") {

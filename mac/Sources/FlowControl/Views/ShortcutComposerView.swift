@@ -26,7 +26,7 @@ struct ShortcutComposerView: View {
             }
 
             if submitImmediatelyWhenCaptured {
-                Text("One step: press the shortcut and Flow Control installs it on the keyboard, then verifies it by reading it back.")
+                Text("Recording installs the shortcut immediately and verifies it on the keyboard.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
