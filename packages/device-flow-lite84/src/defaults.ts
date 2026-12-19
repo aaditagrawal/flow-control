@@ -42,5 +42,11 @@ export const defaults: Readonly<Record<HostSystem, { readonly normal: readonly D
       { keyId: "delete", actionId: "lock", evidence: "confirmed-flow-lite84" },
     ],
   },
-  mac: { normal: normalBindings, fn: commonFn },
+  mac: {
+    // The Alt/⌘ legend suggests Right Command; the firmware binding is unconfirmed.
+    normal: normalBindings.map((binding): DefaultBinding => binding.keyId === "alt-right"
+      ? { ...binding, actionId: "modifier-meta-right", evidence: "inferred" }
+      : binding),
+    fn: commonFn,
+  },
 };
