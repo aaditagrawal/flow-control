@@ -53,5 +53,8 @@ export const actions: readonly Action[] = [
 // Keyboard usages are encoded as type 0x02 in the captured shared web config.
 // The desktop UI can generate these rather than carrying a duplicated label table.
 export function keyboardAction(hidUsage: number, label: string): Action {
+  if (!Number.isInteger(hidUsage) || hidUsage < 0 || hidUsage > 0xffff) {
+    throw new RangeError("HID usage ID must be an unsigned 16-bit integer");
+  }
   return { id: `keyboard-${hidUsage.toString(16).padStart(2, "0")}`, label, category: "keyboard", type: 0x02, value: hidUsage, evidence: shared };
 }

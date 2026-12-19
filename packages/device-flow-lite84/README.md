@@ -20,3 +20,18 @@ Machine-readable UI data for the ANSI Flow Lite 84. Import `@flow-control/device
 - Firmware update is deliberately disabled. It needs a separate, model/version-gated implementation and recovery path.
 
 The UI should surface evidence level and disable writes for unconfirmed features until a reversible capture/read-back test establishes the protocol.
+
+## Verify the exported data
+
+Run from this directory with Node 26 and Bun 1.3:
+
+```sh
+npx -y tla@0.0.22 device.tla.ts -frame -continue -noTE
+npx -y tla@0.0.22 usage.tla.ts -frame -continue -noTE
+bun test device.test.js
+npx -y -p typescript@5.9.3 tsc
+```
+
+The models select inputs to the actual exports. `device.tla.ts` checks the four host/layer combinations and consistency across the layout, flash indices, action catalog, settings and manifest. It interprets Alt/⌘ as Right Command on Mac. This is an inferred UI default, not a firmware capture.
+
+`usage.tla.ts` checks `keyboardAction` over all 65,536 unsigned 16-bit usage IDs with three labels in one state, plus six representative invalid numbers in separate states. The factory throws `RangeError` outside that integer range. A representable ID does not imply an assigned usage or device support.
