@@ -31,6 +31,34 @@ describe('Flow Lite web model', () => {
     expect(profile.macros).toHaveLength(15)
   })
 
+  test('requires a boolean lighting switch', () => {
+    const profile = createDefaultProfile()
+    for (const enabled of ['false', 0, null, undefined]) {
+      expect(() => validateProfile({ ...profile, lighting: { ...profile.lighting, enabled } })).toThrow('invalid lighting')
+    }
+  })
+
+  test('requires nonempty names within the UTF-8 slot limit', () => {
+    const profile = createDefaultProfile()
+    profile.macros[0].name = 'é'.repeat(15)
+    expect(validateProfile(profile)).toEqual(profile)
+    for (const name of ['', 'é'.repeat(16)]) {
+      profile.macros[0].name = name
+      expect(() => validateProfile(profile)).toThrow('invalid macro')
+    }
+  })
+
+  test('bounds macro event fields independently', () => {
+    const profile = createDefaultProfile()
+    const event = { status: 'down' as const, type: 15, value: 65535, label: 'A', delay: 65535 }
+    profile.macros[0].events = [event]
+    expect(validateProfile(profile)).toEqual(profile)
+    for (const change of [{ type: -1 }, { type: 16 }, { value: -1 }, { value: 65536 }, { delay: 65536 }]) {
+      profile.macros[0].events = [{ ...event, ...change }]
+      expect(() => validateProfile(profile)).toThrow('invalid macro event')
+    }
+  })
+
   test('validates imports and reports scoped staged changes', () => {
     const baseline = createDefaultProfile()
     const staged = cloneProfile(baseline)

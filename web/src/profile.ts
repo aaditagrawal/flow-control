@@ -1,4 +1,5 @@
 import { MACRO_SLOT_COUNT } from '../../packages/protocol/src'
+import { validLevels, validMacroSize, validEventNumbers } from './guards'
 import { ASSIGNMENTS, KEY_ROWS, LIGHTING_MODES, LIGHTING_SLEEP_TIMES, type KeyboardProfile } from './config'
 
 const keyIds = new Set(KEY_ROWS.flat().map((key) => key.id))
@@ -27,13 +28,23 @@ export function validateProfile(value: unknown): KeyboardProfile {
       if (!assignment || !Number.isInteger(assignment.type) || assignment.type < 0 || assignment.type > 0x0f || !Number.isInteger(assignment.value) || assignment.value < 0 || assignment.value > 0xffff || !assignmentPairs.has(`${assignment.type}:${assignment.value}`)) fail(`unsupported assignment for ${key}`)
     }
   }
-  if (!lightingValues.has(profile.lighting.mode) || !Number.isInteger(profile.lighting.brightness) || profile.lighting.brightness < 0 || profile.lighting.brightness > 4 || !Number.isInteger(profile.lighting.speed) || profile.lighting.speed < 0 || profile.lighting.speed > 4 || !sleepTimes.has(profile.lighting.offTime)) fail('invalid lighting settings')
+  if (!lightingValues.has(profile.lighting.mode) || !validLevels(profile.lighting.brightness, profile.lighting.speed, profile.lighting.enabled) || !sleepTimes.has(profile.lighting.offTime)) fail('invalid lighting settings')
   if (!rates.has(profile.device.pollingRate) || !['win', 'mac'].includes(profile.device.currentSystem) || typeof profile.device.fnLock !== 'boolean' || typeof profile.device.fullKeyLock !== 'boolean') fail('invalid device settings')
-  for (const macro of profile.macros) {
-    if (!macro || typeof macro.name !== 'string' || macro.name.length > 30 || !Array.isArray(macro.events) || macro.events.length > 70) fail('invalid macro')
-    for (const event of macro.events) if (!event || !['down', 'up'].includes(event.status) || !Number.isInteger(event.type) || !Number.isInteger(event.value) || !Number.isInteger(event.delay) || event.delay < 0 || event.delay > 0xffff) fail('invalid macro event')
-  }
+  validateMacros(profile.macros)
   return profile
+}
+
+export function validateMacros(macros: KeyboardProfile['macros']) {
+  for (const [index, macro] of macros.entries()) {
+    if (!macro || typeof macro.name !== 'string' || !Array.isArray(macro.events) || !validMacroSize(macro.name, macro.events.length)) {
+      fail(`invalid macro ${index + 1}: use a name of 1–30 UTF-8 bytes and up to 70 events`)
+    }
+    for (const event of macro.events) {
+      if (!event || !['down', 'up'].includes(event.status) || !validEventNumbers(event.type, event.value, event.delay)) {
+        fail(`invalid macro event in slot ${index + 1}`)
+      }
+    }
+  }
 }
 
 export interface ProfileDiff { keys: number; macros: number; lighting: boolean; device: boolean }

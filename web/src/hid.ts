@@ -28,6 +28,8 @@ import {
   isSafeConfigurationRange,
 } from '../../packages/protocol/src'
 import { flashIndexByKeyId } from '../../packages/device-flow-lite84/src'
+import { acceptsChunk, canRetry, ownsPending } from './guards'
+import { validateMacros } from './profile'
 import {
   KEY_ROWS,
   describeAssignment,
@@ -42,7 +44,6 @@ export const FLOW_LITE_IDENTITY = { vendorId: 0x05ac, productId: 0x024f } as con
 export const CONFIGURATION_USAGE_PAGE = 0xff02
 export const CONFIGURATION_USAGE = 0x0002
 const TRANSACTION_TIMEOUT_MS = 900
-const TRANSACTION_ATTEMPTS = 4
 
 export interface CollectionSummary {
   usagePage: number
@@ -125,23 +126,27 @@ function profileComparable(profile: KeyboardProfile) {
   }
 }
 
+class ReportTimeout extends Error {}
+
+interface PendingReport {
+  command: number
+  resolve: (data: Uint8Array) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
 export class FlowLiteWebClient {
   readonly device: HIDDevice
-  private pending: {
-    command: number
-    resolve: (data: Uint8Array) => void
-    timer: ReturnType<typeof setTimeout>
-  } | null = null
+  private closed = false
+  private pending: PendingReport | null = null
 
   constructor(device: HIDDevice) {
     this.device = device
     device.addEventListener('inputreport', this.handleInputReport)
   }
 
-  private clearPending(command: number) {
-    const pending = this.pending
-    if (!pending || pending.command !== command) return
-    clearTimeout(pending.timer)
+  private clearPending(request: PendingReport) {
+    if (!ownsPending(this.pending, request)) return
+    clearTimeout(request.timer)
     this.pending = null
   }
 
@@ -151,42 +156,43 @@ export class FlowLiteWebClient {
     const bytes = new Uint8Array(report.data.buffer, report.data.byteOffset, report.data.byteLength)
     if (bytes[0] !== this.pending.command) return
     const pending = this.pending
-    this.pending = null
-    clearTimeout(pending.timer)
+    this.clearPending(pending)
     pending.resolve(Uint8Array.from(bytes))
   }
 
   private async transactOnce(report: Uint8Array) {
+    if (this.closed || !this.device.opened) throw new Error('Keyboard disconnected before the command could be sent.')
     if (this.pending) throw new Error('Another HID transaction is still active.')
     const command = report[0] ?? 0
-    const response = new Promise<Uint8Array>((resolve, reject) => {
+    // A timeout may arrive before sendReport settles. Observe it without
+    // rejecting an unattended promise or starting a second send in parallel.
+    const response = new Promise<Uint8Array | ReportTimeout>((resolve) => {
       const timer = setTimeout(() => {
-        if (this.pending?.command === command) this.pending = null
-        reject(new Error(`Keyboard timed out during command ${command}.`))
+        resolve(new ReportTimeout(`Keyboard timed out during command ${command}.`))
       }, TRANSACTION_TIMEOUT_MS)
       this.pending = { command, resolve, timer }
     })
+    const request = this.pending!
     try {
-      if (!this.device.opened) throw new Error('Keyboard disconnected before the command could be sent.')
       await this.device.sendReport(REPORT_ID, report)
-      return await response
-    } catch (reason) {
-      this.clearPending(command)
-      throw reason
+      const result = await response
+      if (result instanceof ReportTimeout) throw result
+      return result
+    } finally {
+      this.clearPending(request)
     }
   }
 
   private async transact(report: Uint8Array) {
-    let failure: unknown
-    for (let attempt = 0; attempt < TRANSACTION_ATTEMPTS; attempt += 1) {
+    for (let attempt = 1; ; attempt += 1) {
       try {
         return await this.transactOnce(report)
       } catch (reason) {
-        failure = reason
-        if (!this.device.opened) break
+        if (!canRetry(attempt, !this.closed && this.device.opened, reason instanceof ReportTimeout)) {
+          throw reason instanceof Error ? reason : new Error('HID transaction failed.')
+        }
       }
     }
-    throw failure instanceof Error ? failure : new Error('HID transaction failed.')
   }
 
   async readFlash(address: number, length: number) {
@@ -194,7 +200,9 @@ export class FlowLiteWebClient {
     let offset = 0
     for (const command of buildReadFlashCommands(address, length)) {
       const response = parseFlashReadResponse(await this.transact(command))
-      if (response.address !== address + offset) throw new Error(`Unexpected flash address ${response.address}.`)
+      if (!acceptsChunk(address + offset, response.address, command[4] & 0x7f, response.data.length)) {
+        throw new Error(`Unexpected flash response: ${response.data.length} bytes at ${response.address}.`)
+      }
       result.set(response.data, offset)
       offset += response.data.length
     }
@@ -292,6 +300,7 @@ export class FlowLiteWebClient {
   }
 
   async writeConfiguration(profile: KeyboardProfile, baseline: KeyboardProfile) {
+    validateMacros(profile.macros)
     for (const system of ['win', 'mac'] as const) {
       for (const layer of ['normal', 'fn'] as const) {
         for (const key of KEY_ROWS.flat()) {
@@ -357,6 +366,8 @@ export class FlowLiteWebClient {
   }
 
   async close() {
+    if (this.closed) return
+    this.closed = true
     this.device.removeEventListener('inputreport', this.handleInputReport)
     if (this.device.opened) await this.device.close()
   }
