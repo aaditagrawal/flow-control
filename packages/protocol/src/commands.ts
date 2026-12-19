@@ -8,7 +8,6 @@ import {
 import {
   assertByte,
   assertLength,
-  assertMinimumLength,
   assertRange,
   finalizeReport,
 } from "./bytes";
@@ -62,10 +61,14 @@ export function buildCurrentProfileCommand(): Uint8Array {
   return buildReadCommand(Command.CurrentProfile);
 }
 
-export function buildReadFlashCommand(address: number, length: number): Uint8Array {
+function assertFlashReadChunk(address: number, length: number): void {
   assertRange(address, 0, FLASH_SIZE - 1, "flash address");
   assertRange(length, 1, FLASH_CHUNK_SIZE, "flash read length");
   if (address + length > FLASH_SIZE) throw new RangeError("flash read exceeds flash size");
+}
+
+export function buildReadFlashCommand(address: number, length: number): Uint8Array {
+  assertFlashReadChunk(address, length);
   const report = emptyReport(Command.ReadFlash);
   report[2] = address >> 8;
   report[3] = address & 0xff;
@@ -188,12 +191,9 @@ export interface FlashReadResponse {
 }
 
 export function parseFlashReadResponse(bytes: ArrayLike<number>): FlashReadResponse {
-  assertMinimumLength(bytes, REPORT_LENGTH, "flash read response");
   const response = expectResponse(bytes, Command.ReadFlash);
+  const address = ((response[2] ?? 0) << 8) | (response[3] ?? 0);
   const length = (response[4] ?? 0) & 0x7f;
-  if (length > FLASH_CHUNK_SIZE) throw new Error(`invalid flash response length ${length}`);
-  return {
-    address: ((response[2] ?? 0) << 8) | (response[3] ?? 0),
-    data: response.slice(5, 5 + length),
-  };
+  assertFlashReadChunk(address, length);
+  return { address, data: response.slice(5, 5 + length) };
 }
