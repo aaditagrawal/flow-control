@@ -21,7 +21,7 @@ export function macroAddress(slot: number): number {
 
 export function encodeMacro(macro: KeyboardMacro): Uint8Array {
   const name = new TextEncoder().encode(macro.name);
-  if (name.length > 30) throw new RangeError("macro name cannot exceed 30 UTF-8 bytes");
+  assertRange(name.length, 1, 30, "macro name length in UTF-8 bytes");
   if (macro.events.length > 70) throw new RangeError("macro cannot exceed 70 events");
   const encoded = new Uint8Array(33 + macro.events.length * 5);
   encoded.fill(0xff);
@@ -55,7 +55,8 @@ export function decodeMacro(slotBytes: ArrayLike<number>): KeyboardMacro | null 
   if (nameLength === 0 || nameLength > 30 || eventCount > 70) return null;
   const requiredLength = 33 + eventCount * 5;
   if (encoded.length < requiredLength) throw new RangeError(`macro data must contain at least ${requiredLength} bytes`);
-  const name = new TextDecoder().decode(encoded.slice(1, 1 + nameLength));
+  if (!isValidMacroChecksum(encoded)) throw new Error("invalid macro checksum");
+  const name = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(encoded.subarray(1, 1 + nameLength));
   const events: MacroEvent[] = [];
   for (let index = 0; index < eventCount; index += 1) {
     const offset = 32 + index * 5;

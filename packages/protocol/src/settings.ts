@@ -18,8 +18,9 @@ export interface KeyboardSettings {
 }
 
 export function pollingRateToFlash(rate: number): number {
-  const encoded = rate > 1000 ? (rate / 1000) * 16 : 1000 / rate;
-  assertByte(encoded, "encoded polling rate");
+  // Recover the divisor despite floating-point error, but never round the requested rate.
+  const encoded = rate > 1000 ? (rate / 2000) * 16 : Math.round(1000 / rate);
+  if (pollingRateFromFlash(encoded) !== rate) throw new RangeError(`unrepresentable polling rate ${rate}`);
   return encoded;
 }
 
