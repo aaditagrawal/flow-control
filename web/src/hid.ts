@@ -28,6 +28,7 @@ import {
   isSafeConfigurationRange,
 } from '../../packages/protocol/src'
 import { flashIndexByKeyId } from '../../packages/device-flow-lite84/src'
+import { acceptsChunk, canRetry, ownsPending } from './guards'
 import {
   KEY_ROWS,
   describeAssignment,
@@ -42,7 +43,6 @@ export const FLOW_LITE_IDENTITY = { vendorId: 0x05ac, productId: 0x024f } as con
 export const CONFIGURATION_USAGE_PAGE = 0xff02
 export const CONFIGURATION_USAGE = 0x0002
 const TRANSACTION_TIMEOUT_MS = 900
-const TRANSACTION_ATTEMPTS = 4
 
 export interface CollectionSummary {
   usagePage: number
@@ -138,10 +138,9 @@ export class FlowLiteWebClient {
     device.addEventListener('inputreport', this.handleInputReport)
   }
 
-  private clearPending(command: number) {
-    const pending = this.pending
-    if (!pending || pending.command !== command) return
-    clearTimeout(pending.timer)
+  private clearPending(request: NonNullable<FlowLiteWebClient['pending']>) {
+    if (!this.pending || !ownsPending(this.pending, request)) return
+    clearTimeout(this.pending.timer)
     this.pending = null
   }
 
@@ -166,27 +165,27 @@ export class FlowLiteWebClient {
       }, TRANSACTION_TIMEOUT_MS)
       this.pending = { command, resolve, timer }
     })
+    const request = this.pending!
     try {
       if (!this.device.opened) throw new Error('Keyboard disconnected before the command could be sent.')
       await this.device.sendReport(REPORT_ID, report)
       return await response
     } catch (reason) {
-      this.clearPending(command)
+      this.clearPending(request)
       throw reason
     }
   }
 
   private async transact(report: Uint8Array) {
-    let failure: unknown
-    for (let attempt = 0; attempt < TRANSACTION_ATTEMPTS; attempt += 1) {
+    for (let attempt = 1; ; attempt += 1) {
       try {
         return await this.transactOnce(report)
       } catch (reason) {
-        failure = reason
-        if (!this.device.opened) break
+        if (!canRetry(attempt, this.device.opened, reason instanceof Error && reason.name === 'TimeoutError')) {
+          throw reason instanceof Error ? reason : new Error('HID transaction failed.')
+        }
       }
     }
-    throw failure instanceof Error ? failure : new Error('HID transaction failed.')
   }
 
   async readFlash(address: number, length: number) {
@@ -194,7 +193,7 @@ export class FlowLiteWebClient {
     let offset = 0
     for (const command of buildReadFlashCommands(address, length)) {
       const response = parseFlashReadResponse(await this.transact(command))
-      if (response.address !== address + offset) throw new Error(`Unexpected flash address ${response.address}.`)
+      if (!acceptsChunk(address + offset, response.address, command[4] & 0x7f, response.data.length)) throw new Error(`Unexpected flash address ${response.address}.`)
       result.set(response.data, offset)
       offset += response.data.length
     }

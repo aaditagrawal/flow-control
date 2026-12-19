@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import './App.css'
 import {
   ASSIGNMENTS,
@@ -15,6 +15,7 @@ import {
 } from './config'
 import { connectFlowLite, getAuthorizedFlowLite, summarizeDevice, webHidCompatibility, FlowLiteWebClient, type DeviceSummary } from './hid'
 import { cloneProfile, diffProfiles, validateProfile } from './profile'
+import { activity, afterApply, canConnect, idle } from './session'
 
 const TABS: { id: WorkspaceTab; label: string; icon: string }[] = [
   { id: 'keymap', label: 'Key assignment', icon: 'M2 5h20v14H2z M6 9h1m4 0h1m4 0h1M6 12h1m4 0h1m4 0h1M8 15h8' },
@@ -384,8 +385,8 @@ function App() {
   const [layer, setLayer] = useState<Layer>('normal')
   const [selectedKey, setSelectedKey] = useState('escape')
   const [summary, setSummary] = useState<DeviceSummary | null>(null)
-  const [connecting, setConnecting] = useState(false)
-  const [applying, setApplying] = useState(false)
+  const [busy, dispatch] = useReducer(activity, idle)
+  const { connecting, applying } = busy
   const [client, setClient] = useState<FlowLiteWebClient | null>(null)
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -402,6 +403,7 @@ function App() {
 
   const releaseClient = useCallback(async (message?: string) => {
     operationRef.current += 1
+    dispatch('disconnect')
     setClient((current) => { void current?.close(); return null })
     setSummary(null)
     setProgress(null)
@@ -411,7 +413,7 @@ function App() {
   const connect = useCallback(async () => {
     if (!compatibility.supported || !compatibility.secure) { setConnectionError(compatibility.message); return }
     const operation = ++operationRef.current
-    setConnecting(true); setConnectionError(null)
+    dispatch('connect'); setConnectionError(null)
     try {
       const nextClient = await connectFlowLite()
       setProgress('Reading keyboard configuration…')
@@ -424,7 +426,7 @@ function App() {
       setStatusMessage('Configuration read. A baseline backup is ready for export or restore.')
     } catch (reason) {
       if (operation === operationRef.current) setConnectionError(reason instanceof Error ? reason.message : 'Unable to connect')
-    } finally { if (operation === operationRef.current) { setConnecting(false); setProgress(null) } }
+    } finally { if (operation === operationRef.current) { dispatch('connectDone'); setProgress(null) } }
   }, [compatibility])
 
   useEffect(() => {
@@ -498,19 +500,19 @@ function App() {
       return
     }
     const operation = ++operationRef.current
-    setApplying(true); setConnectionError(null); setStatusMessage(null); setProgress('Saving automatic backup…')
+    dispatch('apply'); setConnectionError(null); setStatusMessage(null); setProgress('Saving automatic backup…')
     try {
       localStorage.setItem('flow-lite84-last-backup', JSON.stringify(savedProfile))
       if (!client.device.opened) throw new Error('Keyboard disconnected before writing began.')
       setProgress(`Writing ${diff.keys} key assignment${diff.keys === 1 ? '' : 's'} and changed settings…`)
       const verified = await client.writeConfiguration(profile, savedProfile)
       if (operation !== operationRef.current || !client.device.opened) throw new Error('Keyboard disconnected before final verification completed.')
-      setProfile(cloneProfile(verified))
+      setProfile((current) => afterApply(current, profile, cloneProfile(verified)))
       setSavedProfile(cloneProfile(verified))
       setStatusMessage('Applied, read back, and verified on the keyboard.')
     } catch (reason) {
       if (operation === operationRef.current) setConnectionError(reason instanceof Error ? reason.message : 'Apply failed.')
-    } finally { if (operation === operationRef.current) { setApplying(false); setProgress(null) } }
+    } finally { if (operation === operationRef.current) { dispatch('applyDone'); setProgress(null) } }
   }, [client, diff.keys, profile, savedProfile, summary])
 
   return (
@@ -522,7 +524,7 @@ function App() {
           <input ref={importRef} hidden type="file" accept="application/json" onChange={(event) => { const file = event.target.files?.[0]; if (file) importProfile(file) }} />
           <button className="plain-button" type="button" onClick={exportProfile}>Export</button>
           {summary && <button className="plain-button" type="button" onClick={() => void releaseClient('Keyboard disconnected safely.')}>Disconnect</button>}
-          <button className={summary ? 'device-pill connected' : 'device-pill'} type="button" onClick={connect} disabled={connecting || applying}><span />{connecting ? 'Connecting…' : summary ? summary.productName : 'Connect keyboard'}</button>
+          <button className={summary ? 'device-pill connected' : 'device-pill'} type="button" onClick={connect} disabled={!canConnect(busy, !!summary)}><span />{connecting ? 'Connecting…' : summary ? summary.productName : 'Connect keyboard'}</button>
         </div>
       </header>
 
