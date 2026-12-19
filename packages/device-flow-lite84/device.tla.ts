@@ -1,6 +1,7 @@
 import {
   actions, capabilities, defaults, flashIndexByKeyId, keyboardAction, lightingModes,
   physicalLayout, pollingRates, sharedDriverPollingRates, webLightSleepTimes, windowsSleepTimes,
+  type HostSystem, type Layer,
 } from "./src/index.ts";
 import device from "./device.json" with { type: "json" };
 
@@ -23,27 +24,36 @@ export function layoutIsAddressable() {
 
 export function catalogIsUnambiguous() {
   const unknown = ["multi-screen", "menu", "voice-assistant", "lock"];
-  return unique([...catalog, ...generated]) && unique(actions.filter(a => a.type !== null).map(a => `${a.type}:${a.value}`))
+  return unknown.every(id => catalog.includes(id)) && unique([...catalog, ...generated])
+    && unique(actions.filter(a => a.type !== null).map(a => `${a.type}:${a.value}`))
     && actions.every(a => unknown.includes(a.id) ? a.type === null && a.value === null
       : Number.isInteger(a.type) && Number.isInteger(a.value));
 }
 
 export function settingsAgree() {
+  const rates = capabilities.settings.pollingRatesHzConfirmed;
   return !device.firmwareUpdateEnabled && device.macroSlotsConfirmed === capabilities.macro.maximumSlots
     && device.systems.join() === capabilities.systems.join() && device.layers.join() === capabilities.layers.join()
     && capabilities.lighting.singleColor && lightingModes.length === 12 && unique(lightingModes.map(m => m.id))
     && lightingModes.every(m => !m.capabilities.includes("color"))
-    && unique(capabilities.lighting.speedValues) && unique(capabilities.lighting.brightnessValues)
+    && [capabilities.lighting.speedValues, capabilities.lighting.brightnessValues].every(values => values.length === 5 && unique(values))
     && [pollingRates, sharedDriverPollingRates, webLightSleepTimes, windowsSleepTimes].every(options =>
       unique(options.map(o => o.value)) && unique(options.map(o => o.label)))
-    && pollingRates.map(o => parseInt(o.label)).join() === capabilities.settings.pollingRatesHzConfirmed.join()
-    && pollingRates.every(o => o.value * parseInt(o.label) === 1000);
+    && pollingRates.length === rates.length && pollingRates.every((o, i) =>
+      rates[i] <= 1000 && o.label === `${rates[i]} Hz` && o.value * rates[i] === 1000);
 }
 
-let host = "win" as "win" | "mac";
-let layer = "normal" as "normal" | "fn";
+export function sleepLabelsMatchUnits() {
+  const duration = (seconds: number) => seconds < 60 ? `${seconds} seconds`
+    : seconds === 60 ? "1 minute" : `${seconds / 60} minutes`;
+  return webLightSleepTimes.every(o => o.label === duration(o.value * 10))
+    && windowsSleepTimes.every(o => o.label === duration(o.value));
+}
 
-export function select(system: "win" | "mac", mode: "normal" | "fn") {
+let host: HostSystem = "win";
+let layer: Layer = "normal";
+
+export function select(system: HostSystem, mode: Layer) {
   host = system;
   layer = mode;
 }
@@ -55,8 +65,33 @@ export function bindingsResolve() {
       && (catalog.includes(b.actionId) || generated.includes(b.actionId)));
 }
 
-// Interpret Alt/⌘ as the Windows/Mac semantic legend, not a firmware capture.
-export function rightModifierMatchesLegend() {
-  return layer !== "normal" || defaults[host].normal.find(b => b.keyId === "alt-right")?.actionId ===
-    (host === "mac" ? "modifier-meta-right" : "modifier-alt-right");
+export function normalBindingsMatchLayout() {
+  if (layer !== "normal") return true;
+  return physicalLayout.every(key => {
+    const binding = defaults[host].normal.find(b => b.keyId === key.id);
+    if (key.id === "fn") return key.hidUsage === undefined && binding?.actionId === "fn";
+    if (key.hidUsage === undefined || !binding) return false;
+    if (key.hidUsage < 0xe0 || key.hidUsage > 0xe7) {
+      return binding.actionId === keyboardAction(key.hidUsage, key.label).id;
+    }
+
+    // HID modifier usages 0xe0–0xe7 correspond to mask bits 0–7. The Mac
+    // legend on Alt/⌘ implies Right Command, not a confirmed device read.
+    const command = host === "mac" && key.label === "Alt/⌘";
+    const action = actions.find(a => a.id === binding.actionId);
+    if (action?.type !== 1) return false;
+    if (command) return action.id === "modifier-meta-right" && action.value === 0x80 && binding.evidence === "inferred";
+    return action.id === `modifier-${key.id}` && action.value === 1 << (key.hidUsage - 0xe0);
+  });
+}
+
+export function fnOverridesMatchHost() {
+  if (layer !== "fn") return true;
+  const other = defaults[host === "win" ? "mac" : "win"].fn;
+  return defaults[host].fn.every(({ keyId, actionId }) => {
+    if (/^f([1-9]|1[0-2])$/.test(keyId)) {
+      return catalog.includes(actionId) && other.some(b => b.keyId === keyId && b.actionId === actionId);
+    }
+    return host === "win" && ["alt-right", "print-screen", "insert", "delete"].includes(keyId);
+  });
 }
