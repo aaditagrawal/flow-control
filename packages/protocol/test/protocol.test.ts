@@ -73,10 +73,12 @@ describe("read-only response parsing", () => {
     ]);
     expect(read(16374, 10).data).toHaveLength(10);
     expect(read(16383, 1).data).toEqual(Uint8Array.of(1));
-    expect(() => read(0, 0)).toThrow();
+    for (const address of [0, 255, 16374, 16383, 16384]) {
+      expect(() => read(address, 0)).toThrow(RangeError);
+    }
     expect(() => read(0, 11)).toThrow();
-    expect(() => read(16383, 2)).toThrow();
-    expect(() => read(16384, 1)).toThrow();
+    for (const size of [2, 10]) expect(() => read(16383, size)).toThrow(RangeError);
+    for (const size of [1, 2, 10]) expect(() => read(16384, size)).toThrow(RangeError);
   });
 
   test("parses identity, online, battery, and version responses", () => {
@@ -138,7 +140,13 @@ describe("configuration codecs", () => {
   });
 
   test("rejects rates that would change meaning across the divisor boundary", () => {
-    for (const rate of [50, 62.5, 1500]) expect(() => pollingRateToFlash(rate)).toThrow(RangeError);
+    for (const rate of [0, 50, 62.5, 99, 1500, Infinity]) expect(() => pollingRateToFlash(rate)).toThrow(RangeError);
+  });
+
+  test("preserves every nonzero rate code when reading and writing it back", () => {
+    for (let code = 1; code <= 255; code++) {
+      expect(pollingRateToFlash(pollingRateFromFlash(code))).toBe(code);
+    }
   });
 
   test("round-trips keyboard settings and rate encoding", () => {
