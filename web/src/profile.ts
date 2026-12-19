@@ -30,11 +30,21 @@ export function validateProfile(value: unknown): KeyboardProfile {
   }
   if (!lightingValues.has(profile.lighting.mode) || !validLevels(profile.lighting.brightness, profile.lighting.speed, profile.lighting.enabled) || !sleepTimes.has(profile.lighting.offTime)) fail('invalid lighting settings')
   if (!rates.has(profile.device.pollingRate) || !['win', 'mac'].includes(profile.device.currentSystem) || typeof profile.device.fnLock !== 'boolean' || typeof profile.device.fullKeyLock !== 'boolean') fail('invalid device settings')
-  for (const macro of profile.macros) {
-    if (!macro || typeof macro.name !== 'string' || !Array.isArray(macro.events) || !validMacroSize(macro.name, macro.events.length)) fail('invalid macro')
-    for (const event of macro.events) if (!event || !['down', 'up'].includes(event.status) || !validEventNumbers(event.type, event.value, event.delay)) fail('invalid macro event')
-  }
+  validateMacros(profile.macros)
   return profile
+}
+
+export function validateMacros(macros: KeyboardProfile['macros']) {
+  for (const [index, macro] of macros.entries()) {
+    if (!macro || typeof macro.name !== 'string' || !Array.isArray(macro.events) || !validMacroSize(macro.name, macro.events.length)) {
+      fail(`invalid macro ${index + 1}: use a name of 1–30 UTF-8 bytes and up to 70 events`)
+    }
+    for (const event of macro.events) {
+      if (!event || !['down', 'up'].includes(event.status) || !validEventNumbers(event.type, event.value, event.delay)) {
+        fail(`invalid macro event in slot ${index + 1}`)
+      }
+    }
+  }
 }
 
 export interface ProfileDiff { keys: number; macros: number; lighting: boolean; device: boolean }

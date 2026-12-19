@@ -26,6 +26,10 @@ bunx tsc --noEmit
 bun run build
 ```
 
+Run `bun test` for the web regressions and `bun run verify` for the local,
+bounded TLA-ts checks. See [the verification guide](verification/README.md)
+for the counterexamples, source locations, replay commands and limits.
+
 ## Hosting
 
 `vite.config.ts` uses `base: './'`, so the generated `dist/` folder can be served from a GitHub Pages project site, a custom subpath, or another static HTTPS host without rewriting asset URLs.

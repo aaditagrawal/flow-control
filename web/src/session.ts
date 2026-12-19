@@ -6,16 +6,16 @@ export function activity(state: Activity, event: Event): Activity {
   switch (event) {
     case 'connect': return { ...state, connecting: true }
     case 'apply': return { ...state, applying: true }
-    case 'disconnect': return state
+    case 'disconnect': return idle
     case 'connectDone': return { ...state, connecting: false }
     case 'applyDone': return { ...state, applying: false }
   }
 }
 
-export function canConnect(state: Activity, _connected: boolean) {
-  return !state.connecting && !state.applying
+export function canConnect(state: Activity, connected: boolean) {
+  return !connected && !state.connecting && !state.applying
 }
 
-export function afterApply<T>(_current: T, _submitted: T, verified: T): T {
-  return verified
+export function afterApply<T>(current: T, submitted: T, verified: T): T {
+  return current === submitted ? verified : current
 }

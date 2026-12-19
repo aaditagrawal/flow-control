@@ -401,14 +401,15 @@ function App() {
   const dirty = changeCount > 0
   const operationRef = useRef(0)
 
-  const releaseClient = useCallback(async (message?: string) => {
+  const releaseClient = useCallback((message: string) => {
     operationRef.current += 1
     dispatch('disconnect')
-    setClient((current) => { void current?.close(); return null })
+    void client?.close()
+    setClient(null)
     setSummary(null)
     setProgress(null)
-    if (message) setStatusMessage(message)
-  }, [])
+    setStatusMessage(applying ? 'Keyboard disconnected during Apply. Reconnect to check which changes were saved.' : message)
+  }, [applying, client])
 
   const connect = useCallback(async () => {
     if (!compatibility.supported || !compatibility.secure) { setConnectionError(compatibility.message); return }
@@ -434,7 +435,7 @@ function App() {
     const hid = navigator.hid
     const disconnect = (rawEvent: Event) => {
       const event = rawEvent as HIDConnectionEvent
-      if (client && event.device === client.device) void releaseClient('Keyboard disconnected. Staged changes were not applied.')
+      if (client && event.device === client.device) releaseClient('Keyboard disconnected. Staged changes were not applied.')
     }
     hid.addEventListener('disconnect', disconnect)
     return () => hid.removeEventListener('disconnect', disconnect)
@@ -444,7 +445,7 @@ function App() {
     if (!compatibility.supported || client || connecting) return
     let cancelled = false
     void getAuthorizedFlowLite().then((device) => {
-      if (!cancelled && device) setStatusMessage('A previously permitted Flow Lite is available. Select Connect keyboard to read it.')
+      if (!cancelled && device) setStatusMessage((current) => current ?? 'A previously permitted Flow Lite is available. Select Connect keyboard to read it.')
     }).catch(() => undefined)
     return () => { cancelled = true }
   }, [client, compatibility.supported, connecting])
@@ -509,7 +510,7 @@ function App() {
       if (operation !== operationRef.current || !client.device.opened) throw new Error('Keyboard disconnected before final verification completed.')
       setProfile((current) => afterApply(current, profile, cloneProfile(verified)))
       setSavedProfile(cloneProfile(verified))
-      setStatusMessage('Applied, read back, and verified on the keyboard.')
+      setStatusMessage('Verified the submitted changes on the keyboard. Any later edits are still staged.')
     } catch (reason) {
       if (operation === operationRef.current) setConnectionError(reason instanceof Error ? reason.message : 'Apply failed.')
     } finally { if (operation === operationRef.current) { dispatch('applyDone'); setProgress(null) } }
@@ -523,7 +524,7 @@ function App() {
           <button className="plain-button" type="button" onClick={() => importRef.current?.click()}>Import</button>
           <input ref={importRef} hidden type="file" accept="application/json" onChange={(event) => { const file = event.target.files?.[0]; if (file) importProfile(file) }} />
           <button className="plain-button" type="button" onClick={exportProfile}>Export</button>
-          {summary && <button className="plain-button" type="button" onClick={() => void releaseClient('Keyboard disconnected safely.')}>Disconnect</button>}
+          {summary && <button className="plain-button" type="button" onClick={() => releaseClient('Keyboard disconnected safely.')}>Disconnect</button>}
           <button className={summary ? 'device-pill connected' : 'device-pill'} type="button" onClick={connect} disabled={!canConnect(busy, !!summary)}><span />{connecting ? 'Connecting…' : summary ? summary.productName : 'Connect keyboard'}</button>
         </div>
       </header>

@@ -34,6 +34,26 @@ describe('WebHID device boundary', () => {
     await expect(read).rejects.toThrow('Unexpected flash')
   })
 
+  test('rejects a short final chunk instead of verifying a missing trailing zero', async () => {
+    const { device, client } = reader()
+    device.sendReport = async (reportId, request) => {
+      const reply = new Uint8Array(REPORT_LENGTH)
+      reply.set(request.slice(0, 4))
+      reply[1] = 0
+      if (request[0] === Command.ReadFlash) reply[4] = request[3] === 0 ? 10 : 1
+      device.dispatchEvent(Object.assign(new Event('inputreport'), { reportId, data: new DataView(reply.buffer) }))
+    }
+    await expect(client.writeFlash(256, new Uint8Array(12))).rejects.toThrow('Unexpected flash response')
+  })
+
+  test('a closed client cannot send after its device reopens', async () => {
+    const { device, client } = reader()
+    await client.close()
+    device.opened = true
+    device.sendReport = async () => { throw new Error('stale send') }
+    await expect(client.readFlash(256, 1)).rejects.toThrow('disconnected')
+  })
+
   test('does not resend after a transport rejection', async () => {
     const { device, client } = reader()
     let sends = 0
